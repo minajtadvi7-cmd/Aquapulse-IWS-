@@ -20,7 +20,7 @@ import {
   onSnapshot,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
+import { auth, db, githubProvider, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
 import {
   INITIAL_ZONES,
   INITIAL_SENSORS,
@@ -86,7 +86,7 @@ interface AquaPulseContextValue {
   seeding: boolean;
 
   // Auth actions
-  loginWithGoogle: () => Promise<void>;
+  loginWithGithub: () => Promise<{ ok: boolean; error?: string }>;
   loginWithEmail: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   registerWithEmail: (name: string, email: string, password: string, role: UserRole, municipality: string) => Promise<{ ok: boolean; error?: string }>;
   loginAsDemoRole: (role: UserRole) => void;
@@ -476,18 +476,53 @@ export function AquaPulseProvider({ children }: { children: ReactNode }) {
   }, [appendLog, pushToast]);
 
   // Auth actions
-  const loginWithGoogle = useCallback(async () => {
+  const loginWithGithub = useCallback(async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
-      pushToast({ tone: 'success', title: 'Signed in with Google', detail: 'Connected to AquaPulse cloud workspace.' });
-    } catch (err) {
-      pushToast({
-        tone: 'warning',
-        title: 'Google sign-in cancelled',
-        detail: err instanceof Error ? err.message : 'Please try again or use a demo role.',
-      });
+      await signInWithPopup(auth, githubProvider);
+      pushToast({ tone: 'success', title: 'Signed in with GitHub', detail: 'Connected to AquaPulse cloud workspace.' });
+      return { ok: true };
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          error: 'GitHub sign-in is not enabled in Firebase Console yet. Enable it under Authentication > Sign-in method > GitHub with your GitHub OAuth App Client ID and Secret.',
+        };
+      }
+      if (code === 'auth/account-exists-with-different-credential') {
+        return {
+          ok: false,
+          error: 'An account already exists with this email using another sign-in method. Sign in with your email and password instead.',
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'GitHub sign-in was cancelled or failed.',
+      };
     }
   }, [pushToast]);
+
+  const hashPassword = async (password: string): Promise<string> => {
+    try {
+      const data = new TextEncoder().encode(`aquapulse-local:${password}`);
+      const buf = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      return `fallback-${password.length}`;
+    }
+  };
+
+  const LOCAL_USERS_KEY = 'aquapulse_local_users_v1';
+
+  const readLocalUsers = (): Record<string, { profile: UserProfile; hash: string }> => {
+    try {
+      return JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  };
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
     try {
@@ -497,10 +532,52 @@ export function AquaPulseProvider({ children }: { children: ReactNode }) {
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/operation-not-allowed') {
-        return {
-          ok: false,
-          error: 'Email/Password sign-in is not enabled in the Firebase console yet. Enable it under Authentication > Sign-in method, or use Google Sign-In / Demo Role buttons below.',
+        const key = email.toLowerCase();
+        const localUsers = readLocalUsers();
+        const hash = await hashPassword(password);
+        const existing = localUsers[key];
+        if (existing) {
+          if (existing.hash !== hash) {
+            return { ok: false, error: 'Incorrect password for this local account.' };
+          }
+          setUser({ ...existing.profile, authMode: 'demo', isDemo: true });
+          setActivePage('dashboard');
+          pushToast({
+            tone: 'info',
+            title: `Signed in locally as ${existing.profile.name}`,
+            detail: 'Enable Email/Password in Firebase Console for cloud sync.',
+          });
+          return { ok: true };
+        }
+        const now = new Date().toISOString();
+        const displayName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) || 'Operator';
+        const profile: UserProfile = {
+          uid: `local-${Date.now().toString(36)}`,
+          name: displayName,
+          email: key,
+          phone: '',
+          role: 'monitoring_operator',
+          municipality: 'Jalgaon Municipal Corp',
+          assignedZone: 'Central SCADA',
+          isDemo: true,
+          authMode: 'demo',
+          createdAt: now,
+          updatedAt: now,
         };
+        localUsers[key] = { profile, hash };
+        try {
+          localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(localUsers));
+        } catch {
+          // ignore storage quota errors
+        }
+        setUser(profile);
+        setActivePage('dashboard');
+        pushToast({
+          tone: 'info',
+          title: `Signed in locally as ${profile.name}`,
+          detail: 'Saved in this browser. Enable Email/Password in Firebase Console for cloud sync.',
+        });
+        return { ok: true };
       }
       return {
         ok: false,
@@ -533,10 +610,40 @@ export function AquaPulseProvider({ children }: { children: ReactNode }) {
       } catch (err: unknown) {
         const code = (err as { code?: string })?.code || '';
         if (code === 'auth/operation-not-allowed') {
-          return {
-            ok: false,
-            error: 'Email/Password registration is not enabled in Firebase Console yet. Enable it in Authentication > Sign-in method, or click a Demo Role button to explore immediately.',
+          const key = email.toLowerCase();
+          const localUsers = readLocalUsers();
+          if (localUsers[key]) {
+            return { ok: false, error: 'An account with this email already exists on this device. Use Sign In instead.' };
+          }
+          const now = new Date().toISOString();
+          const safeRole: UserRole = role === 'super_admin' ? 'monitoring_operator' : role;
+          const profile: UserProfile = {
+            uid: `local-${Date.now().toString(36)}`,
+            name,
+            email: key,
+            phone: '',
+            role: safeRole,
+            municipality,
+            assignedZone: safeRole === 'field_technician' ? 'Sector 2' : 'Central SCADA',
+            isDemo: true,
+            authMode: 'demo',
+            createdAt: now,
+            updatedAt: now,
           };
+          localUsers[key] = { profile, hash: await hashPassword(password) };
+          try {
+            localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(localUsers));
+          } catch {
+            // ignore storage quota errors
+          }
+          setUser(profile);
+          setActivePage('dashboard');
+          pushToast({
+            tone: 'info',
+            title: `Account created locally for ${name}`,
+            detail: 'Saved in this browser. Enable Email/Password in Firebase Console for cloud sync.',
+          });
+          return { ok: true };
         }
         return { ok: false, error: err instanceof Error ? err.message : 'Registration failed.' };
       }
@@ -1237,7 +1344,7 @@ export function AquaPulseProvider({ children }: { children: ReactNode }) {
         setActivePage,
         firestoreSynced,
         seeding,
-        loginWithGoogle,
+        loginWithGithub,
         loginWithEmail,
         registerWithEmail,
         loginAsDemoRole,
