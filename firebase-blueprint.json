@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile with role and contact details (PII isolated to owner/admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["super_admin", "field_technician", "monitoring_operator"] },
+        "municipality": { "type": "string", "maxLength": 120 },
+        "assignedZone": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "municipality", "createdAt", "updatedAt"]
+    },
+    "Zone": {
+      "title": "Zone",
+      "description": "District Metering Area (DMA) water pipeline monitoring zone.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "sector": { "type": "string", "maxLength": 40 },
+        "pipelineId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["normal", "warning", "critical", "active_supply"] },
+        "operatingState": { "type": "string", "enum": ["dry", "surge_masking", "steady_flow"] },
+        "inletFlow": { "type": "number" },
+        "outletFlow": { "type": "number" },
+        "inletPressure": { "type": "number" },
+        "outletPressure": { "type": "number" },
+        "imbalance": { "type": "number" },
+        "lossPercent": { "type": "number" },
+        "leakSeverity": { "type": "string", "enum": ["none", "low", "medium", "high", "critical"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "sector", "pipelineId", "status", "operatingState", "inletFlow", "outletFlow", "ownerId", "updatedAt"]
+    },
+    "Sensor": {
+      "title": "Sensor",
+      "description": "IoT flow or pressure sensor node deployed on a DMA pipeline.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "location": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["inlet_flow", "outlet_flow", "inlet_pressure", "outlet_pressure"] },
+        "controller": { "type": "string", "maxLength": 60 },
+        "lorawanStatus": { "type": "string", "enum": ["connected", "weak", "offline"] },
+        "flowRate": { "type": "number" },
+        "pressure": { "type": "number" },
+        "battery": { "type": "number" },
+        "active": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["normal", "warning", "critical", "offline"] },
+        "lastSeen": { "type": "string", "maxLength": 60 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "zoneId", "location", "type", "lorawanStatus", "battery", "active", "status", "ownerId", "updatedAt"]
+    },
+    "Alert": {
+      "title": "Alert",
+      "description": "Leak, pressure, contamination, or sensor hardware alert.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["leak_detected", "abnormal_pressure_drop", "negative_pressure", "contamination_risk", "sensor_disconnected", "low_battery", "comm_failure"] },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "zoneName": { "type": "string", "maxLength": 100 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["pending", "acknowledged", "assigned", "resolved"] },
+        "sensorInfo": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "recommendedAction": { "type": "string", "maxLength": 400 },
+        "assignedTechId": { "type": "string", "maxLength": 64 },
+        "assignedTechName": { "type": "string", "maxLength": 120 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "estimatedLossLph": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "zoneId", "zoneName", "severity", "status", "sensorInfo", "recommendedAction", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Technician": {
+      "title": "Technician",
+      "description": "Field technician dispatch profile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "assignedZone": { "type": "string", "maxLength": 80 },
+        "currentTask": { "type": "string", "maxLength": 200 },
+        "contact": { "type": "string", "maxLength": 40 },
+        "availability": { "type": "string", "enum": ["available", "dispatched", "off_duty"] },
+        "completionRate": { "type": "number" },
+        "avgResponseMin": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "assignedZone", "availability", "completionRate", "ownerId", "updatedAt"]
+    },
+    "MaintenanceTask": {
+      "title": "MaintenanceTask",
+      "description": "Repair or inspection work order linked to an alert or zone.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "alertId": { "type": "string", "maxLength": 64 },
+        "technicianId": { "type": "string", "maxLength": 64 },
+        "technicianName": { "type": "string", "maxLength": 120 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "completed"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "waterSavedLiters": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "zoneId", "technicianId", "priority", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "System audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actor": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["auth", "simulation", "alert", "sensor", "task", "settings"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actor", "action", "category", "ownerId", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Configurable thresholds for the three-state surge-aware leak detection engine.",
+      "type": "object",
+      "properties": {
+        "surgeMaskMinutes": { "type": "number" },
+        "imbalanceThresholdPct": { "type": "number" },
+        "pressureDropBar": { "type": "number" },
+        "negativePressureBar": { "type": "number" },
+        "minSteadyDurationSec": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["surgeMaskMinutes", "imbalanceThresholdPct", "pressureDropBar", "negativePressureBar", "minSteadyDurationSec", "ownerId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user profiles and role records." },
+    "/zones/{zoneId}": { "schema": { "$ref": "#/entities/Zone" }, "description": "DMA pipeline zones." },
+    "/sensors/{sensorId}": { "schema": { "$ref": "#/entities/Sensor" }, "description": "IoT sensor nodes." },
+    "/alerts/{alertId}": { "schema": { "$ref": "#/entities/Alert" }, "description": "Generated and historical system alerts." },
+    "/technicians/{techId}": { "schema": { "$ref": "#/entities/Technician" }, "description": "Field technician directory." },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/MaintenanceTask" }, "description": "Field maintenance work orders." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Operational audit logs." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Surge-aware engine thresholds." }
+  }
+}

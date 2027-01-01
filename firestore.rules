@@ -1,0 +1,332 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'minajtadvi7@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwnerIdValid(data) {
+      return data.ownerId is string && data.ownerId == request.auth.uid;
+    }
+
+    function isShortString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidTimestampString(val) {
+      return val is string && val.size() >= 10 && val.size() <= 64;
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'municipality', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'municipality', 'assignedZone', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.email, 200)
+        && (!('phone' in data) || isShortString(data.phone, 32))
+        && data.role in ['super_admin', 'field_technician', 'monitoring_operator']
+        && isShortString(data.municipality, 120)
+        && (!('assignedZone' in data) || isShortString(data.assignedZone, 80))
+        && isValidTimestampString(data.createdAt)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidZone(data) {
+      return data.keys().hasAll(['id', 'name', 'sector', 'pipelineId', 'status', 'operatingState', 'inletFlow', 'outletFlow', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'sector', 'pipelineId', 'status', 'operatingState', 'inletFlow', 'outletFlow', 'inletPressure', 'outletPressure', 'imbalance', 'lossPercent', 'leakSeverity', 'ownerId', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 100)
+        && isNonEmptyString(data.sector, 40)
+        && isNonEmptyString(data.pipelineId, 64)
+        && data.status in ['normal', 'warning', 'critical', 'active_supply']
+        && data.operatingState in ['dry', 'surge_masking', 'steady_flow']
+        && data.inletFlow is number
+        && data.outletFlow is number
+        && (!('inletPressure' in data) || data.inletPressure is number)
+        && (!('outletPressure' in data) || data.outletPressure is number)
+        && (!('imbalance' in data) || data.imbalance is number)
+        && (!('lossPercent' in data) || data.lossPercent is number)
+        && (!('leakSeverity' in data) || data.leakSeverity in ['none', 'low', 'medium', 'high', 'critical'])
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidSensor(data) {
+      return data.keys().hasAll(['id', 'name', 'zoneId', 'location', 'type', 'lorawanStatus', 'battery', 'active', 'status', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'zoneId', 'location', 'type', 'controller', 'lorawanStatus', 'flowRate', 'pressure', 'battery', 'active', 'status', 'lastSeen', 'ownerId', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 120)
+        && isValidId(data.zoneId)
+        && isNonEmptyString(data.location, 160)
+        && data.type in ['inlet_flow', 'outlet_flow', 'inlet_pressure', 'outlet_pressure']
+        && (!('controller' in data) || isShortString(data.controller, 60))
+        && data.lorawanStatus in ['connected', 'weak', 'offline']
+        && (!('flowRate' in data) || data.flowRate is number)
+        && (!('pressure' in data) || data.pressure is number)
+        && data.battery is number && data.battery >= 0 && data.battery <= 100
+        && data.active is bool
+        && data.status in ['normal', 'warning', 'critical', 'offline']
+        && (!('lastSeen' in data) || isShortString(data.lastSeen, 60))
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidAlert(data) {
+      return data.keys().hasAll(['id', 'type', 'zoneId', 'zoneName', 'severity', 'status', 'sensorInfo', 'recommendedAction', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'type', 'zoneId', 'zoneName', 'severity', 'status', 'sensorInfo', 'summary', 'recommendedAction', 'assignedTechId', 'assignedTechName', 'timestamp', 'estimatedLossLph', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.type in ['leak_detected', 'abnormal_pressure_drop', 'negative_pressure', 'contamination_risk', 'sensor_disconnected', 'low_battery', 'comm_failure']
+        && isValidId(data.zoneId)
+        && isNonEmptyString(data.zoneName, 100)
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.status in ['pending', 'acknowledged', 'assigned', 'resolved']
+        && isShortString(data.sensorInfo, 200)
+        && (!('summary' in data) || isShortString(data.summary, 400))
+        && isShortString(data.recommendedAction, 400)
+        && (!('assignedTechId' in data) || isShortString(data.assignedTechId, 64))
+        && (!('assignedTechName' in data) || isShortString(data.assignedTechName, 120))
+        && (!('timestamp' in data) || isShortString(data.timestamp, 64))
+        && (!('estimatedLossLph' in data) || data.estimatedLossLph is number)
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.createdAt)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidTechnician(data) {
+      return data.keys().hasAll(['id', 'name', 'assignedZone', 'availability', 'completionRate', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'assignedZone', 'currentTask', 'contact', 'availability', 'completionRate', 'avgResponseMin', 'ownerId', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 120)
+        && isShortString(data.assignedZone, 80)
+        && (!('currentTask' in data) || isShortString(data.currentTask, 200))
+        && (!('contact' in data) || isShortString(data.contact, 40))
+        && data.availability in ['available', 'dispatched', 'off_duty']
+        && data.completionRate is number && data.completionRate >= 0 && data.completionRate <= 100
+        && (!('avgResponseMin' in data) || data.avgResponseMin is number)
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['id', 'title', 'zoneId', 'technicianId', 'priority', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'zoneId', 'alertId', 'technicianId', 'technicianName', 'priority', 'status', 'notes', 'waterSavedLiters', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.title, 160)
+        && isValidId(data.zoneId)
+        && (!('alertId' in data) || isShortString(data.alertId, 64))
+        && isShortString(data.technicianId, 64)
+        && (!('technicianName' in data) || isShortString(data.technicianName, 120))
+        && data.priority in ['low', 'medium', 'high', 'critical']
+        && data.status in ['open', 'in_progress', 'completed']
+        && (!('notes' in data) || isShortString(data.notes, 400))
+        && (!('waterSavedLiters' in data) || data.waterSavedLiters is number)
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.createdAt)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['id', 'actor', 'action', 'category', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actor', 'action', 'category', 'ownerId', 'createdAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.actor, 120)
+        && isNonEmptyString(data.action, 240)
+        && data.category in ['auth', 'simulation', 'alert', 'sensor', 'task', 'settings']
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.createdAt);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['surgeMaskMinutes', 'imbalanceThresholdPct', 'pressureDropBar', 'negativePressureBar', 'minSteadyDurationSec', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['surgeMaskMinutes', 'imbalanceThresholdPct', 'pressureDropBar', 'negativePressureBar', 'minSteadyDurationSec', 'ownerId', 'updatedAt'])
+        && data.surgeMaskMinutes is number && data.surgeMaskMinutes >= 1 && data.surgeMaskMinutes <= 60
+        && data.imbalanceThresholdPct is number && data.imbalanceThresholdPct >= 1 && data.imbalanceThresholdPct <= 50
+        && data.pressureDropBar is number && data.pressureDropBar >= 0.05 && data.pressureDropBar <= 5
+        && data.negativePressureBar is number && data.negativePressureBar >= -1.0 && data.negativePressureBar <= 0
+        && data.minSteadyDurationSec is number && data.minSteadyDurationSec >= 5 && data.minSteadyDurationSec <= 600
+        && isShortString(data.ownerId, 128)
+        && isValidTimestampString(data.updatedAt);
+    }
+
+    // Admin registry (read self or admin; write admin only)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // Private User Profiles (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && (incoming().role != 'super_admin' || isAdmin());
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'municipality', 'assignedZone', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Zones
+    match /zones/{zoneId} {
+      allow get: if isSignedIn() && isValidId(zoneId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(zoneId) && isValidZone(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if isSignedIn() && isValidId(zoneId) && isValidZone(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sector', 'pipelineId', 'status', 'operatingState', 'inletFlow', 'outletFlow', 'inletPressure', 'outletPressure', 'imbalance', 'lossPercent', 'leakSeverity', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(zoneId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Sensors
+    match /sensors/{sensorId} {
+      allow get: if isSignedIn() && isValidId(sensorId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(sensorId) && isValidSensor(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if isSignedIn() && isValidId(sensorId) && isValidSensor(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'zoneId', 'location', 'type', 'controller', 'lorawanStatus', 'flowRate', 'pressure', 'battery', 'active', 'status', 'lastSeen', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(sensorId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Alerts (terminal state lock on resolved alerts for non-admins)
+    match /alerts/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(alertId) && isValidAlert(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if isSignedIn() && isValidId(alertId) && isValidAlert(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'resolved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedTechId', 'assignedTechName', 'updatedAt', 'estimatedLossLph'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(alertId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Technicians
+    match /technicians/{techId} {
+      allow get: if isSignedIn() && isValidId(techId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(techId) && isValidTechnician(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if isSignedIn() && isValidId(techId) && isValidTechnician(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'assignedZone', 'currentTask', 'contact', 'availability', 'completionRate', 'avgResponseMin', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(techId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Maintenance Tasks (terminal lock on completed for non-admins)
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if isSignedIn() && isValidId(taskId) && isValidTask(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'waterSavedLiters', 'priority', 'technicianId', 'technicianName', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(taskId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Activity Logs
+    match /activityLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(logId) && isValidActivityLog(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Settings
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(settingId) && isValidSettings(incoming()) && (isOwnerIdValid(incoming()) || isAdmin());
+      allow update: if isSignedIn() && isValidId(settingId) && isValidSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['surgeMaskMinutes', 'imbalanceThresholdPct', 'pressureDropBar', 'negativePressureBar', 'minSteadyDurationSec', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+  }
+}
