@@ -95,24 +95,53 @@ Water Loss Percentage = ((Q_in - Q_out) / Q_in) × 100
 
 ---
 
-## Authentication & GitHub Login Setup
+## Project Structure
+
+```text
+├── src/
+│   ├── components/     # AuthScreen, AppShell, Logo, StatusText, ToastStack, ErrorBoundary
+│   ├── context/        # AquaPulseContext (simulation engine, auth, Firestore & local sync)
+│   ├── data/           # Jalgaon DMA zones, sensors, alerts, technicians & analytics seed data
+│   ├── lib/            # Firebase client, surge-aware detection engine, CSV exporter
+│   ├── pages/          # 17 interactive views (Dashboard, Simulator, GIS Map, Alerts, etc.)
+│   ├── App.tsx
+│   └── main.tsx
+├── firebase-applet-config.json
+├── firebase-blueprint.json
+├── firestore.rules
+├── security_spec.md
+├── index.html
+├── package.json
+└── vite.config.ts
+```
+
+---
+
+## Authentication & GitHub Setup
 
 ### In this prototype
-- **One-Click Demo Login:** Super Admin, Monitoring Operator, and Field Technician buttons work immediately with local browser persistence.
-- **Google Sign-In:** Configured with Firebase Authentication and syncs user profiles and workspace records to Cloud Firestore.
-- **Email/Password Login:** Wired to Firebase Auth. To enable it in your own Firebase project, open **Firebase Console → Authentication → Sign-in method → Email/Password → Enable**.
+- **Email & Password Login / Register:** Primary login method wired to Firebase Auth. If the Email/Password provider is not yet enabled in Firebase Console, the app automatically falls back to a local-browser session (with SHA-256 hashed password storage) so the prototype stays immediately usable.
+- **Continue with GitHub:** Replaces Google Sign-In and connects via Firebase `GithubAuthProvider`.
+- **One-Click Demo Roles:** Super Admin, Monitoring Operator, and Field Technician buttons work immediately with local browser persistence.
 
-### Pushing this repo to GitHub
-1. Click the **GitHub** integration button in AI Studio (or connect via your GitHub account).
-2. Authorize access and select a new or existing repository.
-3. Push the workspace files (this `README.md` will automatically render on the repository homepage).
+### Enable live Firebase Auth providers (`civil-mile-d4flp`)
+1. Open [Firebase Authentication Providers](https://console.firebase.google.com/project/civil-mile-d4flp/authentication/providers).
+2. Enable **Email/Password** and click **Save**.
+3. For **GitHub Sign-In**, create an OAuth App at **GitHub → Settings → Developer settings → OAuth Apps** with callback URL:
+   `https://civil-mile-d4flp.firebaseapp.com/__/auth/handler`
+4. Enable **GitHub** in Firebase Console and paste the Client ID and Client Secret.
 
-### Optional: Adding "Sign in with GitHub" inside the app
-If you want app users to log in with GitHub via Firebase Auth:
-1. Create a GitHub OAuth App at **GitHub → Settings → Developer settings → OAuth Apps**.
-2. Set the Authorization callback URL to your Firebase handler:
-   `https://<your-firebase-project-id>.firebaseapp.com/__/auth/handler`
-3. In **Firebase Console → Authentication → Sign-in method → GitHub**, enable the provider and paste your Client ID and Client Secret.
+### Push this code & README to GitHub
+- **Direct Sync (Recommended):** Click the **GitHub** button in AI Studio to connect your account, select or create a repository, and sync all project files including this `README.md`.
+- **Manual Git Push (from a local download):**
+  ```bash
+  git init
+  git add .
+  git commit -m "Initial commit: AquaPulse IWS prototype"
+  git branch -M main
+  git remote add origin https://github.com/<your-username>/<your-repo>.git
+  git push -u origin main
+  ```
 
 ---
 
